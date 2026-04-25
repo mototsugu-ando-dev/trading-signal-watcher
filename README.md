@@ -9,7 +9,8 @@ X監視+ルールベースシグナル検出+LINE/Telegram通知システム（I
 - macOS 12.4 以上
 - Node.js 20 以上
 - X API（OAuth 1.0a／従量課金）
-- LINE Messaging API または Telegram Bot
+- Telegram Bot（@BotFather で作成）
+- Telegram for Mac（Mac App Store 経由）
 
 ## クイックスタート
 

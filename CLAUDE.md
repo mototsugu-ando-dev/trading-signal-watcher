@@ -39,25 +39,37 @@ Claude Code は以下を自動で行います:
 
 X Developer Portal（https://developer.x.com/） で「Read and Write」権限のあるAppから取得。OAuth 1.0a の4キーが揃っていればOK。
 
-### 通知チャネル
-`NOTIFY_CHANNEL` を `TELEGRAM` または `LINE` に設定。
+### 通知チャネル — Telegram 確定
 
-#### Telegram の場合
-- `TELEGRAM_BOT_TOKEN` — @BotFather で `/newbot` → トークン取得
-- `TELEGRAM_CHAT_ID` — Botを追加したグループの chat_id（負の整数）or 個別ユーザーID
+`NOTIFY_CHANNEL=TELEGRAM`（既定値）
 
-`chat_id` の取り方: Botに何かメッセージを送ったあと、ブラウザで以下にアクセス:
-```
-https://api.telegram.org/bot<TOKEN>/getUpdates
-```
-レスポンス JSON の `chat.id` を確認。
+#### Mac へ Telegram for Mac をインストール
 
-#### LINE の場合
-- `LINE_CHANNEL_SECRET` — LINE Developers > Messaging API
-- `LINE_CHANNEL_ACCESS_TOKEN` — 同上
-- `LINE_TARGET_ID` — 通知先（個別 userId or groupId）
+- Mac App Store で「Telegram」検索（推奨）
+- または https://desktop.telegram.org/ から `.dmg`
 
-注意: LINE Messaging API は LINE オープンチャットに送信できません。通常のグループ or 個別チャットを利用してください。
+スマホ Telegram と同一アカウントでログインすると自動同期される。
+
+#### Bot 作成と TOKEN 取得
+
+1. Telegram で `@BotFather` を検索 → 開始
+2. `/newbot` コマンドを送信
+3. Bot の表示名（例: `Trading Signal Watcher`）と ユーザー名（末尾 `_bot` 必須／例: `trading_signal_watcher_bot`）を入力
+4. 表示されたトークンを `.env` の `TELEGRAM_BOT_TOKEN` に設定
+
+#### chat_id の取り方
+
+1. Telegram で通知を受け取りたいグループを作成
+2. 作成した Bot をグループに追加（個別の場合は Bot に何かメッセージを送る）
+3. ブラウザで以下にアクセス:
+   ```
+   https://api.telegram.org/bot<TOKEN>/getUpdates
+   ```
+4. レスポンス JSON の `chat.id`（グループは負の整数 / 個別は正の整数）を `.env` の `TELEGRAM_CHAT_ID` に設定
+
+#### LINE は今回未使用
+
+`src/notify/line.ts` は実装済みだが今回は使わない。`NOTIFY_CHANNEL=TELEGRAM` のため呼ばれない。将来切替時のために残してある。
 
 ---
 
