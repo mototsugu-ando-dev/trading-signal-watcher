@@ -1,0 +1,14 @@
+node_modules/
+dist/
+data/
+*.log
+.env
+.env.local
+.env.backup
+.DS_Store
+.vscode/
+.idea/
+*.sqlite
+*.sqlite-journal
+logs/
+.pm2/

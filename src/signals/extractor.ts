@@ -1,0 +1,81 @@
+import type { Direction } from '../db/repositories/signals.js'
+
+export interface ExtractedSignal {
+  symbol: string
+  direction: Direction
+  entryPrice?: number
+  tp?: number
+  sl?: number
+  rawMatch: string
+}
+
+const SYMBOL_PATTERNS: Array<{ pattern: RegExp; canonical: string }> = [
+  { pattern: /XAU\s*[\/／]\s*USD/i, canonical: 'XAU/USD' },
+  { pattern: /GOLD/i, canonical: 'XAU/USD' },
+  { pattern: /USD\s*[\/／]\s*JPY/i, canonical: 'USD/JPY' },
+  { pattern: /EUR\s*[\/／]\s*USD/i, canonical: 'EUR/USD' },
+  { pattern: /GBP\s*[\/／]\s*USD/i, canonical: 'GBP/USD' },
+  { pattern: /BTC\s*[\/／]\s*USDT?/i, canonical: 'BTC/USDT' },
+  { pattern: /ETH\s*[\/／]\s*USDT?/i, canonical: 'ETH/USDT' },
+]
+
+const LONG_KEYWORDS = ['ロング', 'LONG', '買い', 'BUY', 'long', 'buy']
+const SHORT_KEYWORDS = ['ショート', 'SHORT', '売り', 'SELL', 'short', 'sell']
+
+const PRICE_NEAR_KEYWORD = /(?:価格|エントリー|entry|@|＠)\s*[:：]?\s*([0-9,]{1,8}(?:\.\d{1,4})?)/i
+const TP_PATTERN = /(?:TP|tp|利確|T\.P\.?)\s*[:：]?\s*([0-9,]{1,8}(?:\.\d{1,4})?)/i
+const SL_PATTERN = /(?:SL|sl|損切り?|S\.L\.?|ストップ)\s*[:：]?\s*([0-9,]{1,8}(?:\.\d{1,4})?)/i
+
+function detectSymbol(text: string): string | null {
+  for (const { pattern, canonical } of SYMBOL_PATTERNS) {
+    if (pattern.test(text)) return canonical
+  }
+  return null
+}
+
+function detectDirection(text: string): Direction | null {
+  const hasLong = LONG_KEYWORDS.some((kw) => new RegExp(`(^|\\W)${escapeRegex(kw)}(\\W|$)`, 'i').test(text))
+  const hasShort = SHORT_KEYWORDS.some((kw) => new RegExp(`(^|\\W)${escapeRegex(kw)}(\\W|$)`, 'i').test(text))
+
+  if (hasLong && !hasShort) return 'LONG'
+  if (hasShort && !hasLong) return 'SHORT'
+  return null
+}
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function parseNumber(raw: string | undefined): number | undefined {
+  if (!raw) return undefined
+  const cleaned = raw.replace(/,/g, '')
+  const n = Number(cleaned)
+  return Number.isFinite(n) ? n : undefined
+}
+
+export function extractSignal(text: string): ExtractedSignal | null {
+  const symbol = detectSymbol(text)
+  if (!symbol) return null
+
+  const direction = detectDirection(text)
+  if (!direction) return null
+
+  const tpMatch = text.match(TP_PATTERN)
+  const slMatch = text.match(SL_PATTERN)
+  const priceMatch = text.match(PRICE_NEAR_KEYWORD)
+
+  return {
+    symbol,
+    direction,
+    entryPrice: parseNumber(priceMatch?.[1]),
+    tp: parseNumber(tpMatch?.[1]),
+    sl: parseNumber(slMatch?.[1]),
+    rawMatch: JSON.stringify({
+      symbol,
+      direction,
+      tpMatch: tpMatch?.[0] ?? null,
+      slMatch: slMatch?.[0] ?? null,
+      priceMatch: priceMatch?.[0] ?? null,
+    }),
+  }
+}

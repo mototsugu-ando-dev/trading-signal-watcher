@@ -1,0 +1,38 @@
+{
+  "name": "trading-signal-watcher",
+  "version": "0.1.0",
+  "description": "X監視+ルールベースシグナル検出+LINE/Telegram通知",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "pm2 start ecosystem.config.cjs",
+    "stop": "pm2 stop trading-signal-watcher",
+    "restart": "pm2 restart trading-signal-watcher",
+    "logs": "pm2 logs trading-signal-watcher",
+    "status": "pm2 status",
+    "dev": "tsx src/index.ts",
+    "cli": "tsx src/cli.ts",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "test:x-fetch": "tsx scripts/test-x-fetch.ts",
+    "test:notify": "tsx scripts/test-notify.ts",
+    "test:extract": "tsx scripts/test-extract.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.33.1",
+    "dotenv": "^16.4.5",
+    "node-cron": "^3.0.3",
+    "sql.js": "^1.11.0",
+    "twitter-api-v2": "^1.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/node-cron": "^3.0.11",
+    "@types/sql.js": "^1.4.9",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
