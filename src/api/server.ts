@@ -62,11 +62,12 @@ export function startApiServer(): void {
 
   const app = express()
   app.use(express.json({ limit: '64kb' }))
-  app.use('/api', authMiddleware)
 
   app.get('/api/health', (_req, res) => {
     res.json({ success: true, data: { status: 'ok' } })
   })
+
+  app.use('/api', authMiddleware)
 
   // GET /api/signals/pending  — EAがポーリング
   app.get('/api/signals/pending', async (_req, res) => {

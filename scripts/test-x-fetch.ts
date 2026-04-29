@@ -9,7 +9,7 @@ async function main(): Promise<void> {
 
   // 確定済みの2アカウントを seed
   await upsertAccount('@syo_fxbtc', true)
-  await upsertAccount('@MTROxFX', true)
+  await upsertAccount('@MUROxFX', true)
 
   log.info('X 取得テスト開始')
   const result = await runScrape()

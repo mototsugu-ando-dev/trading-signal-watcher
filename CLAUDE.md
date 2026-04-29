@@ -6,7 +6,7 @@
 
 ```
 データ取得層
-  ├─ X (@syo_fxbtc / @MTROxFX) を 15分間隔でポーリング
+  ├─ X (@syo_fxbtc / @MUROxFX) を 15分間隔でポーリング
   └─ LINE OpenChat ← Macヘルパー経由でメッセージ取り込み
 
 処理層
@@ -52,7 +52,7 @@ npm run setup-check
 
 # 4. 監視アカウント追加
 npm run cli -- accounts add @syo_fxbtc
-npm run cli -- accounts add @MTROxFX
+npm run cli -- accounts add @MUROxFX
 
 # 5. 起動
 npm run start
@@ -136,7 +136,7 @@ scripts/
 # 監視アカウント管理
 npm run cli -- accounts list
 npm run cli -- accounts add @syo_fxbtc
-npm run cli -- accounts disable @MTROxFX
+npm run cli -- accounts disable @MUROxFX
 
 # シグナル一覧
 npm run cli -- signals list --limit 30

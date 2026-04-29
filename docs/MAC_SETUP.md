@@ -65,7 +65,7 @@ npm run setup-check
 
 ```bash
 npm run cli -- accounts add @syo_fxbtc
-npm run cli -- accounts add @MTROxFX
+npm run cli -- accounts add @MUROxFX
 ```
 
 ## 6. Node.js 常駐起動

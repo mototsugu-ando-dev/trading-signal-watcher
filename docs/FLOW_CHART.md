@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart TD
-    Start([cron: 15分ごと起動]) --> Fetch[① X差分取得<br/>@syo_fxbtc / @MTROxFX<br/>since_id以降のみ]
+    Start([cron: 15分ごと起動]) --> Fetch[① X差分取得<br/>@syo_fxbtc / @MUROxFX<br/>since_id以降のみ]
     Fetch --> SaveTweets[(tweets<br/>テーブル保存)]
     SaveTweets --> NewCheck{新規<br/>ツイート<br/>あり?}
     NewCheck -->|No| End1([終了])
@@ -57,7 +57,7 @@ flowchart TD
                    ↓
 ┌─────────────────────────────────────────┐
 │ ① X差分取得                               │
-│   - @syo_fxbtc / @MTROxFX                │
+│   - @syo_fxbtc / @MUROxFX                │
 │   - since_id以降のみ取得（API課金最小化） │
 │   - exclude=replies,retweets             │
 └──────────────────┬──────────────────────┘

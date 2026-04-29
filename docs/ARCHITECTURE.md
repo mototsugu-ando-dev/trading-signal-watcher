@@ -3,7 +3,7 @@
 ## 全体データフロー
 
 ```
-[X (@syo_fxbtc, @MTROxFX)]    [LINE OpenChat]
+[X (@syo_fxbtc, @MUROxFX)]    [LINE OpenChat]
         │                            │
         │ 15分間隔ポーリング          │ Macヘルパー（クリップボード監視 / 単発投入）
         ▼                            ▼

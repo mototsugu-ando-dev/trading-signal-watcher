@@ -28,7 +28,7 @@ cd ~/trading-signal-watcher
 
 # 4. 監視アカウント追加
 npm run cli -- accounts add @syo_fxbtc
-npm run cli -- accounts add @MTROxFX
+npm run cli -- accounts add @MUROxFX
 
 # 5. テスト
 npm run test:x-fetch
