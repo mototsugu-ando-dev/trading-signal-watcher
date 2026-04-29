@@ -1,75 +1,132 @@
-# trading-signal-watcher — Claude Code ワンショット運用ガイド
+# trading-signal-watcher — 運用ガイド
 
-このリポジトリは **Idesignaz555様の自動売買シグナル監視システム第1段階**です。
+このリポジトリは **Idesignaz555様の自動売買シグナル監視システム** です。
 
-X（@syo_fxbtc / @MTROxFX）の投稿を監視し、エントリーシグナル（ロング/ショート）を検出すると LINE または Telegram に通知します。
+## システム全体像
 
-第1段階は通知まで。実発注は第2段階で実装。
+```
+データ取得層
+  ├─ X (@syo_fxbtc / @MTROxFX) を 15分間隔でポーリング
+  └─ LINE OpenChat ← Macヘルパー経由でメッセージ取り込み
+
+処理層
+  ├─ Signal Extractor      正規表現でシグナル抽出
+  ├─ OpenChat Classifier   Pre-Entry / Entry / Result 判定
+  └─ Knowledge Base (SQLite)
+       tweets, signals, evaluations, notifications, outcomes,
+       open_chat_log, pattern_stats, fetch_state
+
+知能層
+  ├─ Pattern Learner       配信者別 / 時間帯別 / 曜日別 winrate
+  ├─ RAG                   類似シグナル検索（symbol×direction×author）
+  ├─ Confidence Engine     5特徴量加重平均（ルールベース）
+  └─ Claude AI Engine      ルールベース結果を補強・最終判断
+
+実行層
+  ├─ Telegram通知          検出時に即送信（チャート画像付き）
+  └─ MT5 EA (XAU/USD)      HTTP API ブリッジで自動執行
+                            execute → ack → outcomes 自動記録
+
+学習層
+  └─ Daily Summary         毎日 04:00 JST に統計再計算
+```
 
 ---
 
-## ワンショットセットアップ（初回／PC移行時）
+## 初回セットアップ（Mac前提）
 
-このリポジトリを新しいMacにcloneした場合、Claude Code に以下を伝えるだけでセットアップできます:
+詳細は [docs/MAC_SETUP.md](docs/MAC_SETUP.md) を参照。最低限の流れ:
 
-> **「`CLAUDE.md` の手順に従って初期セットアップを実行してください」**
+```bash
+# 1. clone & 依存関係
+git clone https://github.com/mototsugu-ando-dev/trading-signal-watcher.git
+cd trading-signal-watcher
+./scripts/setup.sh
 
-Claude Code は以下を自動で行います:
+# 2. .env を編集（X API / Telegram / API_TOKEN）
+cp .env.example .env
+vi .env
 
-1. `./scripts/setup.sh` 実行（`npm install` + `.env` テンプレ作成 + マイグレーション）
-2. `.env` の必要項目を確認・ヒアリング
-3. APIキー入力後、再度 `./scripts/setup.sh` で完了
-4. `npm run test:x-fetch` で X 取得テスト
-5. `npm run test:notify` で通知テスト
-6. `npm run start` で常駐起動
-7. `pm2 startup` + `pm2 save` で自動起動
-8. `sudo pmset -a sleep 0` でスリープ無効化
+# 3. セットアップ検証
+npm run setup-check
 
-詰まったら Claude Code に「ログを確認して原因を教えて」と聞いてください。
+# 4. 監視アカウント追加
+npm run cli -- accounts add @syo_fxbtc
+npm run cli -- accounts add @MTROxFX
+
+# 5. 起動
+npm run start
+
+# 6. MT5側のEA配置（docs/MAC_SETUP.md の MT5 セクション参照）
+```
 
 ---
 
-## .env で必要な設定項目
+## 主要ファイル
 
-### X API（必須・全部）
-- `TWITTER_API_KEY`
-- `TWITTER_API_SECRET`
-- `TWITTER_ACCESS_TOKEN`
-- `TWITTER_ACCESS_SECRET`
+```
+src/
+├── index.ts                エントリポイント（cron常駐 + APIサーバ）
+├── cli.ts                  CLI（accounts / signals / outcome / openchat / stats）
+├── config.ts               .env 読み込み
+├── api/
+│   └── server.ts           HTTP API（MT5 EA + OpenChatヘルパー連携）
+├── ai/
+│   └── claude.ts           Anthropic SDK ラッパ（コスト上限・フォールバック）
+├── db/
+│   ├── connection.ts       sql.js 接続
+│   ├── schema.ts           マイグレーション
+│   └── repositories/
+│       ├── tweets.ts
+│       ├── signals.ts      MT5連携用 status 拡張済
+│       ├── evaluations.ts
+│       ├── notifications.ts
+│       ├── outcomes.ts
+│       ├── fetch-state.ts
+│       ├── open-chat.ts    Phase 2新規
+│       └── stats.ts        Phase 2新規（winrate集計）
+├── x/                      X監視
+├── signals/                ルールベース抽出
+├── openchat/
+│   └── classifier.ts       Phase 2新規（OpenChat分類器）
+├── scoring/
+│   └── confidence.ts       Phase 2本実装（5特徴量加重平均）
+├── rag/
+│   └── search.ts           類似シグナル検索
+├── notify/                 Telegram / LINE
+├── tradingview/            Playwright チャートキャプチャ
+├── backup/                 GitHub backupブランチへの定期push
+└── scheduler/
+    ├── runner.ts           ① X取得 → 抽出 → スコアリング → Claude → 通知
+    └── daily-summary.ts    Phase 2新規（pattern_stats更新）
 
-X Developer Portal（https://developer.x.com/） で「Read and Write」権限のあるAppから取得。OAuth 1.0a の4キーが揃っていればOK。
+mt5/
+└── TradingSignalExecutor.mq5    MT5 EA（自動執行）
 
-### 通知チャネル — Telegram 確定
+scripts/
+├── setup.sh                依存関係インストール
+├── setup-check.ts          セットアップ検証
+├── backup.sh               GitHub backupブランチへpush
+├── test-*.ts               各機能単体テスト
+└── mac/
+    ├── openchat-clipboard-watcher.sh    クリップボード監視
+    └── openchat-ingest.sh               単発投入
+```
 
-`NOTIFY_CHANNEL=TELEGRAM`（既定値）
+---
 
-#### Mac へ Telegram for Mac をインストール
+## DBスキーマ（Phase 2）
 
-- Mac App Store で「Telegram」検索（推奨）
-- または https://desktop.telegram.org/ から `.dmg`
-
-スマホ Telegram と同一アカウントでログインすると自動同期される。
-
-#### Bot 作成と TOKEN 取得
-
-1. Telegram で `@BotFather` を検索 → 開始
-2. `/newbot` コマンドを送信
-3. Bot の表示名（例: `Trading Signal Watcher`）と ユーザー名（末尾 `_bot` 必須／例: `trading_signal_watcher_bot`）を入力
-4. 表示されたトークンを `.env` の `TELEGRAM_BOT_TOKEN` に設定
-
-#### chat_id の取り方
-
-1. Telegram で通知を受け取りたいグループを作成
-2. 作成した Bot をグループに追加（個別の場合は Bot に何かメッセージを送る）
-3. ブラウザで以下にアクセス:
-   ```
-   https://api.telegram.org/bot<TOKEN>/getUpdates
-   ```
-4. レスポンス JSON の `chat.id`（グループは負の整数 / 個別は正の整数）を `.env` の `TELEGRAM_CHAT_ID` に設定
-
-#### LINE は今回未使用
-
-`src/notify/line.ts` は実装済みだが今回は使わない。`NOTIFY_CHANNEL=TELEGRAM` のため呼ばれない。将来切替時のために残してある。
+| テーブル | 役割 | 冪等キー |
+|---|---|---|
+| `tweets` | 取得した全X投稿 | `id (PK)` |
+| `signals` | エントリー抽出結果 + MT5実行ステータス | `tweet_id (UNIQUE)` |
+| `evaluations` | スコアリング・Claude判定結果 | - |
+| `notifications` | 通知履歴 | `evaluation_id (UNIQUE)` |
+| `outcomes` | トレード結果 | `signal_id (UNIQUE)` |
+| `fetch_state` | X since_id 管理 | `account (PK)` |
+| `open_chat_log` | LINE OpenChatログ | `source_message_id (UNIQUE)` |
+| `pattern_stats` | 日次サマリキャッシュ | `(bucket_type, bucket_key)` |
 
 ---
 
@@ -84,83 +141,60 @@ npm run cli -- accounts disable @MTROxFX
 # シグナル一覧
 npm run cli -- signals list --limit 30
 
-# トレード結果記録（手動・第1段階）
-npm run cli -- outcome 12 --tp --pnl 20    # signal_id=12 が TP到達 +20pips
-npm run cli -- outcome 13 --sl --pnl -10   # signal_id=13 が SL到達 -10pips
+# OpenChat
+npm run cli -- openchat ingest --message "XAUUSD ショート" --sender 配信者A
+npm run cli -- openchat classify --message "GO!!!4673"
+npm run cli -- openchat list --category ENTRY
+npm run cli -- openchat senders
+
+# 統計
+npm run cli -- stats authors --days 60
+
+# トレード結果記録（手動・MT5未稼働時のフォールバック）
+npm run cli -- outcome 12 --tp --pnl 20
 
 # 単発テスト
 npm run cli -- run-once
 
+# 日次サマリ手動実行
+npm run cli -- daily-summary
+
 # pm2 操作
-npm run start         # 起動
-npm run logs          # ログ
-npm run status        # 状態
-npm run stop          # 停止
-npm run restart       # 再起動
+npm run start
+npm run logs
+npm run status
+npm run stop
+npm run restart
 ```
 
 ---
 
-## ファイル構成
+## HTTP API エンドポイント
 
-```
-src/
-├── index.ts             エントリポイント（cron常駐）
-├── cli.ts               CLI（accounts / signals / outcome）
-├── config.ts            .env 読み込み
-├── logger.ts            ログ
-├── db/
-│   ├── connection.ts    sql.js 接続
-│   ├── schema.ts        マイグレーション（6テーブル）
-│   └── repositories/    各テーブルCRUD
-├── x/
-│   ├── client.ts        X API クライアント
-│   └── monitor.ts       since_id差分取得
-├── signals/
-│   └── extractor.ts     ルールベース抽出（正規表現）
-├── scoring/
-│   └── confidence.ts    信頼度算出（第1段階はスタブ）
-├── rag/
-│   └── search.ts        類似シグナル検索（SQL）
-├── notify/
-│   ├── telegram.ts      Telegram送信
-│   ├── line.ts          LINE送信
-│   ├── formatter.ts     通知メッセージ生成
-│   └── index.ts         チャネル選択+冪等送信
-└── scheduler/
-    └── runner.ts        ① X取得→② 抽出→③ 採点→④ 判定→⑤ 通知
-```
+すべて `X-API-KEY: <API_TOKEN>` ヘッダ必須（`/api/health` 除く）。
+ベースURL: `http://127.0.0.1:3000`
 
----
-
-## DB スキーマ（6テーブル）
-
-| テーブル | 役割 | 冪等キー |
+| メソッド | パス | 用途 |
 |---|---|---|
-| `tweets` | 取得した全ツイート | `id (PK)` |
-| `signals` | エントリー抽出結果 | `tweet_id (UNIQUE)` |
-| `evaluations` | スコアリング・LLM結果 | - |
-| `notifications` | 通知履歴 | `evaluation_id (UNIQUE)` |
-| `outcomes` | トレード結果 | `signal_id (UNIQUE)` |
-| `fetch_state` | 取得状態（since_id管理） | `account (PK)` |
+| GET | `/api/health` | 生存確認 |
+| GET | `/api/signals/pending` | EAがPENDING一覧をポーリング |
+| POST | `/api/signals/:id/ack` | EA: 発注成功/失敗を通知 |
+| POST | `/api/outcomes` | EA: クローズを通知 |
+| POST | `/api/openchat/ingest` | Macヘルパー: OpenChatメッセージ投入 |
 
 ---
 
-## 第2段階に進む条件
+## MT5自動執行
 
-データ蓄積（推奨1〜2週間以上）後、以下が揃ったら第2段階の見積もりを依頼:
+詳細は [docs/MT5_SETUP.md](docs/MT5_SETUP.md) を参照。
 
-- [ ] 50件以上のシグナル蓄積
-- [ ] outcomes テーブルへの勝敗記録（手動入力）
-- [ ] 各監視アカウントの傾向把握
-- [ ] 通知精度の評価
+EAは `mt5/TradingSignalExecutor.mq5`。10秒間隔でNode.jsをポーリングし、`evaluations.decision='NOTIFY'` のシグナルをXAU/USDで自動執行する。
 
-第2段階で実装予定:
-- Gate.io への自動エントリー
-- BTC/USDT 監視追加
-- TP/SL 自動判定で outcomes 自動記録
-- スコアリング本実装（ニュートラル0.5 → 重み付き計算）
-- 学習サイクル
+主要パラメータ:
+- `InpServerUrl`: `http://127.0.0.1:3000`
+- `InpApiToken`: `.env` の `API_TOKEN` と同じ値
+- `InpFixedLot`: 既定 `0.01`
+- `InpSymbolFilter`: `XAUUSD`
 
 ---
 
@@ -168,11 +202,15 @@ src/
 
 | 症状 | 確認 |
 |---|---|
-| 通知が来ない | `npm run logs` でエラー確認、`.env` のキー確認 |
-| X API 401エラー | OAuth 1.0a 4キーが揃っているか |
-| LINE 送信失敗 | 公式アカウントが対象に追加されているか・targetID正しいか |
-| Telegram 送信失敗 | Bot がチャットに追加されているか・chatID正しいか |
-| Mac再起動後動かない | `pm2 resurrect` または `npm run start` 再実行 |
-| 同じツイートが何度も通知 | 通常起きない。`notifications.evaluation_id` UNIQUE制約確認 |
+| 通知が来ない | `npm run logs` でエラー確認、`npm run setup-check` |
+| `signals/pending` が空 | `npm run cli -- signals list` で `status` 列確認 |
+| EAが「auto trading disabled」 | MT5ツールバーの「アルゴリズム取引」がON か |
+| EAが`WebRequest`失敗 | MT5の許可URL設定で `http://127.0.0.1:3000` 追加 |
+| OpenChat受信されない | クリップボード監視常駐確認 / `.env`のAPI_TOKEN確認 |
+| Claude応答パース失敗 | `evaluations.market_context_json.claude.raw` で生応答確認 |
 
-詳細トラブルシューティングは `README.md` 参照。
+---
+
+## Phase 2 アーキテクチャ詳細
+
+詳細は [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) を参照。

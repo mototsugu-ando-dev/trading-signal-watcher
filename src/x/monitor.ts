@@ -17,6 +17,7 @@ export interface ScrapeResult {
   newTweets: number
   skippedExisting: number
   errors: Array<{ handle: string; error: string }>
+  tweets: FetchedTweet[]
 }
 
 export interface FetchedTweet {
@@ -32,7 +33,7 @@ export async function runScrape(): Promise<ScrapeResult> {
 
   if (accounts.length === 0) {
     log.warn('有効な監視アカウントがありません。`npm run cli -- accounts add @handle` で追加してください')
-    return { accountsProcessed: 0, newTweets: 0, skippedExisting: 0, errors: [] }
+    return { accountsProcessed: 0, newTweets: 0, skippedExisting: 0, errors: [], tweets: [] }
   }
 
   log.info(
@@ -45,6 +46,7 @@ export async function runScrape(): Promise<ScrapeResult> {
     newTweets: 0,
     skippedExisting: 0,
     errors: [],
+    tweets: [],
   }
 
   const fetchedAll: FetchedTweet[] = []
@@ -70,6 +72,7 @@ export async function runScrape(): Promise<ScrapeResult> {
     `スクレイプ完了: 新規 ${result.newTweets} / 既存 ${result.skippedExisting} / エラー ${result.errors.length}`,
   )
 
+  result.tweets = fetchedAll
   return result
 }
 

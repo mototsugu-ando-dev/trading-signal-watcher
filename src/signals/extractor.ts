@@ -10,21 +10,24 @@ export interface ExtractedSignal {
 }
 
 const SYMBOL_PATTERNS: Array<{ pattern: RegExp; canonical: string }> = [
-  { pattern: /XAU\s*[\/／]\s*USD/i, canonical: 'XAU/USD' },
-  { pattern: /GOLD/i, canonical: 'XAU/USD' },
-  { pattern: /USD\s*[\/／]\s*JPY/i, canonical: 'USD/JPY' },
-  { pattern: /EUR\s*[\/／]\s*USD/i, canonical: 'EUR/USD' },
-  { pattern: /GBP\s*[\/／]\s*USD/i, canonical: 'GBP/USD' },
-  { pattern: /BTC\s*[\/／]\s*USDT?/i, canonical: 'BTC/USDT' },
-  { pattern: /ETH\s*[\/／]\s*USDT?/i, canonical: 'ETH/USDT' },
+  { pattern: /XAU\s*[\/／]?\s*USD/i, canonical: 'XAU/USD' },
+  { pattern: /GOLD|ゴールド/i, canonical: 'XAU/USD' },
+  { pattern: /USD\s*[\/／]?\s*JPY/i, canonical: 'USD/JPY' },
+  { pattern: /EUR\s*[\/／]?\s*USD/i, canonical: 'EUR/USD' },
+  { pattern: /GBP\s*[\/／]?\s*USD/i, canonical: 'GBP/USD' },
+  { pattern: /BTC\s*[\/／]?\s*USDT?/i, canonical: 'BTC/USDT' },
+  { pattern: /ETH\s*[\/／]?\s*USDT?/i, canonical: 'ETH/USDT' },
 ]
 
 const LONG_KEYWORDS = ['ロング', 'LONG', '買い', 'BUY', 'long', 'buy']
 const SHORT_KEYWORDS = ['ショート', 'SHORT', '売り', 'SELL', 'short', 'sell']
 
+const ORDINAL_MARK = '[①②③④⑤⑥⑦⑧⑨⑩]?'
+
 const PRICE_NEAR_KEYWORD = /(?:価格|エントリー|entry|@|＠)\s*[:：]?\s*([0-9,]{1,8}(?:\.\d{1,4})?)/i
-const TP_PATTERN = /(?:TP|tp|利確|T\.P\.?)\s*[:：]?\s*([0-9,]{1,8}(?:\.\d{1,4})?)/i
-const SL_PATTERN = /(?:SL|sl|損切り?|S\.L\.?|ストップ)\s*[:：]?\s*([0-9,]{1,8}(?:\.\d{1,4})?)/i
+const PRICE_RANGE = /(?:^|\n)\s*([0-9,]{2,8}(?:\.\d{1,4})?)\s*[~〜～-]\s*[0-9,]{2,8}(?:\.\d{1,4})?/m
+const TP_PATTERN = new RegExp(`(?:TP|tp|利確|T\\.P\\.?)${ORDINAL_MARK}\\s*[:：]?\\s*([0-9,]{1,8}(?:\\.\\d{1,4})?)`, 'i')
+const SL_PATTERN = new RegExp(`(?:SL|sl|損切り?|S\\.L\\.?|ストップ)${ORDINAL_MARK}\\s*[:：]?\\s*([0-9,]{1,8}(?:\\.\\d{1,4})?)`, 'i')
 
 function detectSymbol(text: string): string | null {
   for (const { pattern, canonical } of SYMBOL_PATTERNS) {
@@ -63,11 +66,13 @@ export function extractSignal(text: string): ExtractedSignal | null {
   const tpMatch = text.match(TP_PATTERN)
   const slMatch = text.match(SL_PATTERN)
   const priceMatch = text.match(PRICE_NEAR_KEYWORD)
+  const rangeMatch = priceMatch ? null : text.match(PRICE_RANGE)
+  const entryPrice = parseNumber(priceMatch?.[1]) ?? parseNumber(rangeMatch?.[1])
 
   return {
     symbol,
     direction,
-    entryPrice: parseNumber(priceMatch?.[1]),
+    entryPrice,
     tp: parseNumber(tpMatch?.[1]),
     sl: parseNumber(slMatch?.[1]),
     rawMatch: JSON.stringify({
@@ -76,6 +81,7 @@ export function extractSignal(text: string): ExtractedSignal | null {
       tpMatch: tpMatch?.[0] ?? null,
       slMatch: slMatch?.[0] ?? null,
       priceMatch: priceMatch?.[0] ?? null,
+      rangeMatch: rangeMatch?.[0] ?? null,
     }),
   }
 }

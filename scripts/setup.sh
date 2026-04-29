@@ -9,6 +9,9 @@ node --version
 echo "==> 依存パッケージインストール"
 npm install
 
+echo "==> Playwrightブラウザ（Chromium）インストール"
+npx playwright install chromium
+
 echo "==> .env チェック"
 if [ ! -f .env ]; then
   echo "  .env が存在しません。.env.example をコピーします"

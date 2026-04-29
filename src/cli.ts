@@ -7,7 +7,16 @@ import {
 } from './db/repositories/fetch-state.js'
 import { listSignals } from './db/repositories/signals.js'
 import { recordOutcome } from './db/repositories/outcomes.js'
+import {
+  insertOpenChatLog,
+  listRecentOpenChatLogs,
+  listOpenChatSenders,
+  type OpenChatCategory,
+} from './db/repositories/open-chat.js'
+import { listAuthorSummaries } from './db/repositories/stats.js'
+import { classifyOpenChatMessage } from './openchat/classifier.js'
 import { runOnce } from './scheduler/runner.js'
+import { runDailySummary } from './scheduler/daily-summary.js'
 import { log } from './logger.js'
 
 interface ParsedArgs {
@@ -58,6 +67,15 @@ async function main(): Promise<void> {
       break
     case 'run-once':
       await runOnce()
+      break
+    case 'openchat':
+      await openChatCommand(args)
+      break
+    case 'stats':
+      await statsCommand(args)
+      break
+    case 'daily-summary':
+      await runDailySummary()
       break
     case 'help':
     default:
@@ -169,6 +187,104 @@ async function outcomeCommand(args: ParsedArgs): Promise<void> {
   log.success(`outcome 記録: signal=${signalId} TP=${hitTp ?? '-'} SL=${hitSl ?? '-'} pnl=${pnlPips ?? '-'}`)
 }
 
+async function openChatCommand(args: ParsedArgs): Promise<void> {
+  switch (args.sub) {
+    case 'ingest': {
+      const message = typeof args.flags.message === 'string' ? args.flags.message : undefined
+      const sender = typeof args.flags.sender === 'string' ? args.flags.sender : undefined
+      const id = typeof args.flags.id === 'string' ? args.flags.id : `manual-${Date.now()}`
+      const forceCat = typeof args.flags.category === 'string'
+        ? args.flags.category as OpenChatCategory
+        : undefined
+
+      if (!message) {
+        console.error('Usage: cli openchat ingest --message "..." [--sender "name"] [--id <unique>] [--category PRE_ENTRY|ENTRY|RESULT|OTHER]')
+        process.exit(1)
+      }
+
+      const classified = classifyOpenChatMessage(message)
+      const category = forceCat ?? classified.category
+
+      const result = await insertOpenChatLog({
+        sourceMessageId: id,
+        senderName: sender,
+        category,
+        rawText: message,
+        parsedJson: JSON.stringify(classified.parsed),
+      })
+
+      if (!result.isNew) {
+        log.warn(`重複: source_message_id=${id} は既存`)
+      } else {
+        log.success(`投入: id=${result.id} category=${category}`)
+        console.log(`  parsed: ${JSON.stringify(classified.parsed)}`)
+      }
+      break
+    }
+    case 'classify': {
+      const message = typeof args.flags.message === 'string' ? args.flags.message : undefined
+      if (!message) {
+        console.error('Usage: cli openchat classify --message "..."')
+        process.exit(1)
+      }
+      const classified = classifyOpenChatMessage(message)
+      console.log(JSON.stringify(classified, null, 2))
+      break
+    }
+    case 'list': {
+      const limit = Number(args.flags.limit ?? 30)
+      const cat = typeof args.flags.category === 'string'
+        ? args.flags.category as OpenChatCategory
+        : undefined
+      const logs = await listRecentOpenChatLogs({ limit, category: cat })
+      if (logs.length === 0) {
+        console.log('（OpenChatログなし）')
+        return
+      }
+      for (const l of logs) {
+        const head = l.rawText.replace(/\n/g, ' ').slice(0, 60)
+        console.log(`#${l.id}\t${l.category}\t${l.senderName ?? '-'}\t${head}`)
+      }
+      break
+    }
+    case 'senders': {
+      const senders = await listOpenChatSenders()
+      if (senders.length === 0) {
+        console.log('（配信者データなし）')
+        return
+      }
+      for (const s of senders) {
+        console.log(`${s.senderName}\tpre=${s.preEntryCount}\tentry=${s.entryCount}\tresult=${s.resultCount}`)
+      }
+      break
+    }
+    default:
+      console.log('Usage: cli openchat <ingest|classify|list|senders> [options]')
+  }
+}
+
+async function statsCommand(args: ParsedArgs): Promise<void> {
+  switch (args.sub) {
+    case 'authors': {
+      const days = Number(args.flags.days ?? 90)
+      const authors = await listAuthorSummaries({ lookbackDays: days })
+      if (authors.length === 0) {
+        console.log(`（直近${days}日のシグナルデータなし）`)
+        return
+      }
+      console.log(`配信者勝率（直近${days}日）`)
+      console.log('handle\ttotal\tevaluated\ttp_hits\twin_rate')
+      for (const a of authors) {
+        const wr = a.winRate === null ? '-' : (a.winRate * 100).toFixed(1) + '%'
+        console.log(`${a.authorHandle}\t${a.total}\t${a.evaluated}\t${a.tpHits}\t${wr}`)
+      }
+      break
+    }
+    default:
+      console.log('Usage: cli stats <authors> [--days N]')
+  }
+}
+
 function printHelp(): void {
   console.log(`
 trading-signal-watcher CLI
@@ -187,6 +303,15 @@ Commands:
   outcome <signalId> --tp             TP到達を記録（手動入力）
   outcome <signalId> --sl             SL到達を記録
   outcome <signalId> --pnl 20         損益（pips）を記録
+
+  openchat ingest --message "..." [--sender NAME] [--id ID] [--category CAT]
+                                      OpenChatメッセージを手動投入
+  openchat classify --message "..."   分類器の動作確認のみ
+  openchat list [--limit N] [--category CAT]
+                                      OpenChatログ一覧
+  openchat senders                    配信者別の集計表示
+
+  stats authors [--days N]            配信者別勝率（X+OpenChat統合）
 
   run-once                            1バッチだけ手動実行（テスト用）
 `)

@@ -1,6 +1,7 @@
 import { getDb, saveDb } from '../connection.js'
 
 export type Direction = 'LONG' | 'SHORT'
+export type SignalStatus = 'PENDING' | 'EXECUTED' | 'CLOSED' | 'FAILED' | 'SKIPPED' | 'REVIEW'
 
 export interface SignalRow {
   id?: number
@@ -12,6 +13,19 @@ export interface SignalRow {
   sl?: number
   rawMatch?: string
   extractedAt?: string
+  status?: SignalStatus
+  mt5Ticket?: number
+  executedPrice?: number
+  executedAt?: string
+}
+
+export interface PendingSignal {
+  id: number
+  symbol: string
+  direction: Direction
+  entryPrice: number | null
+  tp: number | null
+  sl: number | null
 }
 
 export async function insertSignal(signal: SignalRow): Promise<{ isNew: boolean; id?: number }> {
@@ -70,6 +84,87 @@ export async function listSignals(limit = 20): Promise<SignalRow[]> {
     rawMatch: row[7] ? String(row[7]) : undefined,
     extractedAt: row[8] ? String(row[8]) : undefined,
   }))
+}
+
+export async function findPendingSignalsForExecution(limit = 10): Promise<PendingSignal[]> {
+  const db = await getDb()
+  const result = db.exec(
+    `SELECT s.id, s.symbol, s.direction, s.entry_price, s.tp, s.sl
+     FROM signals s
+     INNER JOIN evaluations e ON e.signal_id = s.id
+     WHERE s.status = 'PENDING'
+       AND e.decision = 'NOTIFY'
+     ORDER BY s.id ASC
+     LIMIT ?`,
+    [limit],
+  )
+
+  if (result.length === 0) return []
+  const rows = result[0]?.values ?? []
+
+  return rows.map((row) => ({
+    id: Number(row[0]),
+    symbol: String(row[1]),
+    direction: String(row[2]) as Direction,
+    entryPrice: row[3] !== null ? Number(row[3]) : null,
+    tp: row[4] !== null ? Number(row[4]) : null,
+    sl: row[5] !== null ? Number(row[5]) : null,
+  }))
+}
+
+export async function markSignalExecuted(
+  id: number,
+  ticket: number,
+  executedPrice: number,
+): Promise<void> {
+  const db = await getDb()
+  db.run(
+    `UPDATE signals
+     SET status = 'EXECUTED',
+         status_updated_at = datetime('now'),
+         mt5_ticket = ?,
+         executed_price = ?,
+         executed_at = datetime('now')
+     WHERE id = ?`,
+    [ticket, executedPrice, id],
+  )
+  await saveDb()
+}
+
+export async function markSignalFailed(id: number): Promise<void> {
+  const db = await getDb()
+  db.run(
+    `UPDATE signals
+     SET status = 'FAILED',
+         status_updated_at = datetime('now')
+     WHERE id = ?`,
+    [id],
+  )
+  await saveDb()
+}
+
+export async function updateSignalStatus(id: number, status: SignalStatus): Promise<void> {
+  const db = await getDb()
+  db.run(
+    `UPDATE signals
+     SET status = ?,
+         status_updated_at = datetime('now')
+     WHERE id = ?`,
+    [status, id],
+  )
+  await saveDb()
+}
+
+export async function markSignalClosed(id: number): Promise<void> {
+  const db = await getDb()
+  db.run(
+    `UPDATE signals
+     SET status = 'CLOSED',
+         status_updated_at = datetime('now')
+     WHERE id = ?`,
+    [id],
+  )
+  await saveDb()
 }
 
 export async function findSignalById(id: number): Promise<SignalRow | null> {

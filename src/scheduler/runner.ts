@@ -1,11 +1,13 @@
-import { runScrape, type FetchedTweet } from '../x/monitor.js'
+import { runScrape } from '../x/monitor.js'
 import { extractSignal } from '../signals/extractor.js'
-import { insertSignal, findSignalById } from '../db/repositories/signals.js'
+import { insertSignal, findSignalById, updateSignalStatus } from '../db/repositories/signals.js'
 import { calculateConfidence } from '../scoring/confidence.js'
 import { findSimilarSignals } from '../rag/search.js'
 import { insertEvaluation, type Decision } from '../db/repositories/evaluations.js'
+import { evaluateWithClaude } from '../ai/claude.js'
 import { formatEntryNotification } from '../notify/formatter.js'
 import { notify } from '../notify/index.js'
+import { captureTradingViewSnapshot } from '../tradingview/snapshot.js'
 import { config } from '../config.js'
 import { log } from '../logger.js'
 
@@ -20,24 +22,17 @@ export async function runOnce(): Promise<void> {
     return
   }
 
-  // 取得した新規ツイートのみ取り出して処理
-  // 最新N件を取り直し、未処理のものを順に処理する設計でもよいが、
-  // ここでは scrape の戻り値ではなく DB を直接読みに行く方が冪等性が高い
-
-  await processNewTweets(scrape.newTweets)
+  // 取得した新規ツイートのみ処理（since_idで重複は弾けているため信頼）
+  for (const tweet of scrape.tweets) {
+    await processTweet({
+      id: tweet.tweetId,
+      authorHandle: tweet.authorHandle,
+      text: tweet.text,
+      postedAt: tweet.postedAt,
+    })
+  }
 
   log.info('=== バッチ終了 ===')
-}
-
-async function processNewTweets(_newCount: number): Promise<void> {
-  // 直近N件の新規ツイートを取得 → 各々を抽出→スコアリング→通知
-  // signals テーブルに無いツイートだけ処理
-  const { listRecentTweets } = await import('../db/repositories/tweets.js')
-  const recentTweets = await listRecentTweets(50)
-
-  for (const tweet of recentTweets) {
-    await processTweet(tweet)
-  }
 }
 
 interface ProcessableTweet {
@@ -72,29 +67,103 @@ async function processTweet(tweet: ProcessableTweet): Promise<void> {
   )
 
   // ③ スコアリング
-  const confidence = await calculateConfidence(signal)
-  const similar = await findSimilarSignals(signal)
+  const confidence = await calculateConfidence(signal, {
+    authorHandle: tweet.authorHandle,
+  })
+  const similar = await findSimilarSignals(signal, {
+    authorHandle: tweet.authorHandle,
+  })
 
-  // ④ 判定
-  const decision = decideRouting(confidence.finalConfidence)
+  // ④ AI Decision Engine（Claude）で補強
+  const claude = await evaluateWithClaude({
+    signal: {
+      symbol: signal.symbol,
+      direction: signal.direction,
+      entryPrice: signal.entryPrice,
+      tp: signal.tp,
+      sl: signal.sl,
+      authorHandle: tweet.authorHandle,
+      extractedAt: signal.extractedAt ?? new Date().toISOString(),
+    },
+    features: confidence.features.map((f) => ({
+      name: f.name,
+      value: f.value,
+      sampleSize: f.sampleSize,
+    })),
+    similarSamples: similar.samples.slice(0, 5).map((s) => ({
+      extractedAt: s.extractedAt,
+      authorHandle: s.authorHandle,
+      hitTp: s.hitTp,
+      hitSl: s.hitSl,
+    })),
+    ruleBasedConfidence: confidence.finalConfidence,
+  })
+
+  // 信頼度を Claude の調整値で補正（フォールバック時は無補正）
+  const adjustedConfidence = Math.max(
+    0,
+    Math.min(1, confidence.finalConfidence + claude.confidenceAdjustment),
+  )
+
+  // ⑤ 最終判定: Claude が SKIP/MANUAL_REVIEW を強制した場合は閾値より優先
+  let decision: Decision = decideRouting(adjustedConfidence)
+  if (!claude.usedFallback) {
+    if (claude.decision === 'SKIP') decision = 'SKIP'
+    if (claude.decision === 'MANUAL_REVIEW' && decision === 'NOTIFY') decision = 'MANUAL_REVIEW'
+  }
   const needsManualReview = decision === 'MANUAL_REVIEW'
+
+  const marketContext = {
+    features: confidence.features,
+    decayApplied: confidence.decayApplied,
+    similarSamples: similar.samples.slice(0, 5),
+    claude: {
+      decision: claude.decision,
+      confidenceAdjustment: claude.confidenceAdjustment,
+      reasoning: claude.reasoning,
+      usedFallback: claude.usedFallback,
+    },
+    adjustedConfidence,
+  }
 
   const evalId = await insertEvaluation({
     signalId: signal.id!,
     traderWinrate: confidence.traderWinrate ?? undefined,
     similarPatternCount: similar.similarCount,
     similarPatternWinrate: similar.winRate ?? undefined,
-    finalConfidence: confidence.finalConfidence,
+    marketContextJson: JSON.stringify(marketContext),
+    finalConfidence: adjustedConfidence,
     decision,
-    reasoning: needsManualReview ? '低信頼度につき手動確認推奨' : '',
+    reasoning: claude.reasoning || (needsManualReview ? '低信頼度につき手動確認推奨' : ''),
   })
 
+  log.info(
+    `  ルール=${confidence.finalConfidence.toFixed(3)} → ` +
+    `Claude調整=${claude.confidenceAdjustment >= 0 ? '+' : ''}${claude.confidenceAdjustment.toFixed(2)} ` +
+    `(${claude.usedFallback ? 'fallback' : claude.decision}) → 最終=${adjustedConfidence.toFixed(3)} → ${decision}`,
+  )
+
   if (decision === 'SKIP') {
-    log.info(`  → SKIP（信頼度 ${confidence.finalConfidence}）`)
+    await updateSignalStatus(signal.id!, 'SKIPPED')
     return
   }
 
-  // ⑤ 通知（NOTIFY / MANUAL_REVIEW どちらも通知する）
+  // MANUAL_REVIEW は通知のみ・MT5に流さない（REVIEW ステータスで保留）
+  if (decision === 'MANUAL_REVIEW') {
+    await updateSignalStatus(signal.id!, 'REVIEW')
+  }
+
+  // ⑤ TradingViewチャート画像取得（失敗してもフローは継続）
+  let snapshotPath: string | undefined
+  if (config.tradingview.snapshotEnabled) {
+    const snapshot = await captureTradingViewSnapshot(signal.symbol, signal.id!).catch((err) => {
+      log.warn('スナップショット取得スキップ', err)
+      return null
+    })
+    snapshotPath = snapshot?.filePath
+  }
+
+  // ⑥ 通知（NOTIFY / MANUAL_REVIEW どちらも通知する）
   const text = formatEntryNotification({
     signal,
     confidence,
@@ -104,7 +173,7 @@ async function processTweet(tweet: ProcessableTweet): Promise<void> {
     needsManualReview,
   })
 
-  await notify({ evaluationId: evalId, text })
+  await notify({ evaluationId: evalId, text, imagePath: snapshotPath })
 }
 
 function decideRouting(confidence: number): Decision {

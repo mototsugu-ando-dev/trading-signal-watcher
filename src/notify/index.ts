@@ -7,9 +7,10 @@ import { log } from '../logger.js'
 export interface NotifyArgs {
   evaluationId: number
   text: string
+  imagePath?: string
 }
 
-export async function notify({ evaluationId, text }: NotifyArgs): Promise<void> {
+export async function notify({ evaluationId, text, imagePath }: NotifyArgs): Promise<void> {
   if (await isAlreadyNotified(evaluationId)) {
     log.debug(`evaluation ${evaluationId} は通知済み — スキップ`)
     return
@@ -17,7 +18,7 @@ export async function notify({ evaluationId, text }: NotifyArgs): Promise<void> 
 
   try {
     if (config.notify.channel === 'TELEGRAM') {
-      await sendTelegramMessage(text)
+      await sendTelegramMessage(text, imagePath)
     } else {
       await sendLineMessage(text)
     }

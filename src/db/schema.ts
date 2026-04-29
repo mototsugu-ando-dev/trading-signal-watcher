@@ -42,6 +42,28 @@ export async function migrate(): Promise<void> {
   db.run(`CREATE INDEX IF NOT EXISTS ix_signals_symbol ON signals(symbol)`)
   db.run(`CREATE INDEX IF NOT EXISTS ix_signals_direction ON signals(direction)`)
 
+  // signals に status / mt5 関連カラムを追加（既存DB向けの ALTER）
+  const signalCols = db.exec(`PRAGMA table_info(signals)`)
+  const colNames = new Set<string>(
+    (signalCols[0]?.values ?? []).map((r) => String(r[1])),
+  )
+  if (!colNames.has('status')) {
+    db.run(`ALTER TABLE signals ADD COLUMN status TEXT NOT NULL DEFAULT 'PENDING'`)
+  }
+  if (!colNames.has('status_updated_at')) {
+    db.run(`ALTER TABLE signals ADD COLUMN status_updated_at TEXT`)
+  }
+  if (!colNames.has('mt5_ticket')) {
+    db.run(`ALTER TABLE signals ADD COLUMN mt5_ticket INTEGER`)
+  }
+  if (!colNames.has('executed_price')) {
+    db.run(`ALTER TABLE signals ADD COLUMN executed_price REAL`)
+  }
+  if (!colNames.has('executed_at')) {
+    db.run(`ALTER TABLE signals ADD COLUMN executed_at TEXT`)
+  }
+  db.run(`CREATE INDEX IF NOT EXISTS ix_signals_status ON signals(status)`)
+
   // 3. スコアリング・LLM結果
   db.run(`
     CREATE TABLE IF NOT EXISTS evaluations (
@@ -100,6 +122,41 @@ export async function migrate(): Promise<void> {
     )
   `)
 
+  // 7. LINE OpenChat ログ（Phase 2）
+  db.run(`
+    CREATE TABLE IF NOT EXISTS open_chat_log (
+      id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_message_id   TEXT UNIQUE NOT NULL,
+      source_chat         TEXT,
+      sender_name         TEXT,
+      posted_at           TEXT,
+      received_at         TEXT DEFAULT (datetime('now')),
+      category            TEXT NOT NULL,
+      raw_text            TEXT NOT NULL,
+      parsed_json         TEXT,
+      linked_signal_id    INTEGER,
+      FOREIGN KEY (linked_signal_id) REFERENCES signals(id)
+    )
+  `)
+  db.run(`CREATE INDEX IF NOT EXISTS ix_open_chat_log_category ON open_chat_log(category)`)
+  db.run(`CREATE INDEX IF NOT EXISTS ix_open_chat_log_sender ON open_chat_log(sender_name)`)
+  db.run(`CREATE INDEX IF NOT EXISTS ix_open_chat_log_posted ON open_chat_log(posted_at)`)
+
+  // 8. パターン統計キャッシュ（Phase 2-δ 日次サマリ用）
+  db.run(`
+    CREATE TABLE IF NOT EXISTS pattern_stats (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      bucket_type     TEXT NOT NULL,
+      bucket_key      TEXT NOT NULL,
+      sample_size     INTEGER NOT NULL,
+      evaluated_count INTEGER NOT NULL,
+      tp_hits         INTEGER NOT NULL,
+      win_rate        REAL,
+      computed_at     TEXT DEFAULT (datetime('now')),
+      UNIQUE(bucket_type, bucket_key)
+    )
+  `)
+
   await saveDb()
-  log.success('DBマイグレーション完了（6テーブル）')
+  log.success('DBマイグレーション完了（8テーブル: tweets/signals/evaluations/notifications/outcomes/fetch_state/open_chat_log/pattern_stats）')
 }
