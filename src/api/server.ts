@@ -12,6 +12,7 @@ import {
   type OpenChatCategory,
 } from '../db/repositories/open-chat.js'
 import { classifyOpenChatMessage } from '../openchat/classifier.js'
+import { processOpenChatEntry } from '../openchat/processor.js'
 import { config } from '../config.js'
 import { log } from '../logger.js'
 
@@ -149,6 +150,19 @@ export function startApiServer(): void {
         `OpenChat受信: ${insertResult.isNew ? '新規' : '既存'} category=${category} sender=${body.senderName ?? '-'}`,
       )
 
+      // ENTRY のみシグナルパイプラインに流す（非同期・レスポンスはブロックしない）
+      let signalResult: { signalId: number; decision: string } | null = null
+      if (category === 'ENTRY' && insertResult.isNew) {
+        signalResult = await processOpenChatEntry(classified.parsed, {
+          sourceMessageId: body.sourceMessageId,
+          senderName: body.senderName,
+          sourceChat: body.sourceChat,
+        }).catch((err) => {
+          log.error('OpenChat signal pipeline エラー', err)
+          return null
+        })
+      }
+
       res.json({
         success: true,
         data: {
@@ -156,6 +170,7 @@ export function startApiServer(): void {
           isNew: insertResult.isNew,
           category,
           parsed: classified.parsed,
+          ...(signalResult ? { signalId: signalResult.signalId, decision: signalResult.decision } : {}),
         },
       })
     } catch (err) {

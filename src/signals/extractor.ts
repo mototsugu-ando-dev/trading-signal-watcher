@@ -9,14 +9,15 @@ export interface ExtractedSignal {
   rawMatch: string
 }
 
+// MT5 の InpSymbolFilter と合わせてスラッシュなし形式を使用する
 const SYMBOL_PATTERNS: Array<{ pattern: RegExp; canonical: string }> = [
-  { pattern: /XAU\s*[\/／]?\s*USD/i, canonical: 'XAU/USD' },
-  { pattern: /GOLD|ゴールド/i, canonical: 'XAU/USD' },
-  { pattern: /USD\s*[\/／]?\s*JPY/i, canonical: 'USD/JPY' },
-  { pattern: /EUR\s*[\/／]?\s*USD/i, canonical: 'EUR/USD' },
-  { pattern: /GBP\s*[\/／]?\s*USD/i, canonical: 'GBP/USD' },
-  { pattern: /BTC\s*[\/／]?\s*USDT?/i, canonical: 'BTC/USDT' },
-  { pattern: /ETH\s*[\/／]?\s*USDT?/i, canonical: 'ETH/USDT' },
+  { pattern: /XAU\s*[\/／]?\s*USD/i, canonical: 'XAUUSD' },
+  { pattern: /GOLD|ゴールド/i, canonical: 'XAUUSD' },
+  { pattern: /USD\s*[\/／]?\s*JPY/i, canonical: 'USDJPY' },
+  { pattern: /EUR\s*[\/／]?\s*USD/i, canonical: 'EURUSD' },
+  { pattern: /GBP\s*[\/／]?\s*USD/i, canonical: 'GBPUSD' },
+  { pattern: /BTC\s*[\/／]?\s*USDT?/i, canonical: 'BTCUSDT' },
+  { pattern: /ETH\s*[\/／]?\s*USDT?/i, canonical: 'ETHUSDT' },
 ]
 
 const LONG_KEYWORDS = ['ロング', 'LONG', '買い', 'BUY', 'long', 'buy']

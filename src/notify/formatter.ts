@@ -6,13 +6,16 @@ export interface NotifyContext {
   signal: SignalRow
   confidence: ConfidenceResult
   similar: SimilarSignalSummary
-  tweetUrl: string
-  authorHandle: string
+  /** ソース表示文字列。X ツイートURL または "OpenChat (LINE) / 配信者名" など */
+  source: string
   needsManualReview: boolean
+  /** 配信者名（根拠表示用）。省略時は source から推定 */
+  authorHandle?: string
 }
 
 export function formatEntryNotification(ctx: NotifyContext): string {
-  const { signal, confidence, similar, tweetUrl, authorHandle, needsManualReview } = ctx
+  const { signal, confidence, similar, source, needsManualReview } = ctx
+  const authorHandle = ctx.authorHandle ?? source
 
   const directionLabel = signal.direction === 'LONG' ? 'ロング（買い）' : 'ショート（売り）'
   const confidencePercent = Math.round(confidence.finalConfidence * 100)
@@ -43,7 +46,7 @@ export function formatEntryNotification(ctx: NotifyContext): string {
   }
 
   lines.push('')
-  lines.push(`ソース： ${tweetUrl}`)
+  lines.push(`ソース： ${source}`)
   if (needsManualReview) {
     lines.push('要手動確認： あり')
   }

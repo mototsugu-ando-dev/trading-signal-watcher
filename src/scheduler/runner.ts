@@ -168,7 +168,7 @@ async function processTweet(tweet: ProcessableTweet): Promise<void> {
     signal,
     confidence,
     similar,
-    tweetUrl: `https://x.com/${tweet.authorHandle.replace(/^@/, '')}/status/${tweet.id}`,
+    source: `https://x.com/${tweet.authorHandle.replace(/^@/, '')}/status/${tweet.id}`,
     authorHandle: tweet.authorHandle,
     needsManualReview,
   })
