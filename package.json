@@ -18,6 +18,7 @@
     "test:extract": "tsx scripts/test-extract.ts",
     "test:snapshot": "tsx scripts/test-snapshot.ts",
     "test:openchat": "tsx scripts/test-openchat-classifier.ts",
+    "openchat:watch": "tsx scripts/openchat-clipboard-watcher.ts",
     "setup-check": "tsx scripts/setup-check.ts",
     "daily-summary": "tsx -e 'import(\"./src/scheduler/daily-summary.js\").then(m => m.runDailySummary().then(() => process.exit(0)))'",
     "typecheck": "tsc --noEmit"
