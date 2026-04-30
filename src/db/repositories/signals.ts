@@ -167,6 +167,39 @@ export async function markSignalClosed(id: number): Promise<void> {
   await saveDb()
 }
 
+export async function findExecutedSignalsBySymbol(
+  symbol: string,
+  direction?: Direction,
+  limit = 5,
+): Promise<SignalRow[]> {
+  const db = await getDb()
+  const sql = direction
+    ? `SELECT id, tweet_id, symbol, direction, entry_price, tp, sl, raw_match, extracted_at
+       FROM signals
+       WHERE status = 'EXECUTED' AND symbol = ? AND direction = ?
+       ORDER BY executed_at DESC LIMIT ?`
+    : `SELECT id, tweet_id, symbol, direction, entry_price, tp, sl, raw_match, extracted_at
+       FROM signals
+       WHERE status = 'EXECUTED' AND symbol = ?
+       ORDER BY executed_at DESC LIMIT ?`
+
+  const params = direction ? [symbol, direction, limit] : [symbol, limit]
+  const result = db.exec(sql, params)
+
+  if (result.length === 0) return []
+  return (result[0]?.values ?? []).map((row) => ({
+    id: Number(row[0]),
+    tweetId: String(row[1]),
+    symbol: String(row[2]),
+    direction: String(row[3]) as Direction,
+    entryPrice: row[4] !== null ? Number(row[4]) : undefined,
+    tp: row[5] !== null ? Number(row[5]) : undefined,
+    sl: row[6] !== null ? Number(row[6]) : undefined,
+    rawMatch: row[7] ? String(row[7]) : undefined,
+    extractedAt: row[8] ? String(row[8]) : undefined,
+  }))
+}
+
 export async function findSignalById(id: number): Promise<SignalRow | null> {
   const db = await getDb()
   const result = db.exec(
