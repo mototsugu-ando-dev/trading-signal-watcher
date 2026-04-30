@@ -287,7 +287,7 @@ void ProcessOneSignal(const string obj)
       if(dealTicket > 0 && HistoryDealSelect(dealTicket))
          dealPrice = HistoryDealGetDouble(dealTicket, DEAL_PRICE);
       if(dealPrice == 0.0)
-         dealPrice = isBuy ? SymbolInfoDouble(symbol, SYMBOL_ASK) : SymbolInfoDouble(symbol, SYMBOL_BID);
+         dealPrice = price; // 発注直前に取得した ask/bid を最終フォールバックとして使用
    }
 
    PrintFormat("signal #%I64d 発注成功 ticket=%I64u price=%.5f", sigId, ticket, dealPrice);
