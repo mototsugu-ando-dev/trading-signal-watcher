@@ -157,6 +157,24 @@ export async function migrate(): Promise<void> {
     )
   `)
 
+  // 9. ゾーン分析結果（TradingView可視化用）
+  db.run(`
+    CREATE TABLE IF NOT EXISTS zone_analyses (
+      id                INTEGER PRIMARY KEY AUTOINCREMENT,
+      tweet_id          TEXT,
+      source            TEXT NOT NULL,
+      pair              TEXT NOT NULL,
+      buy_zone_json     TEXT,
+      sell_zones_json   TEXT,
+      tp_json           TEXT,
+      sl                REAL,
+      pine_script_path  TEXT,
+      analyzed_at       TEXT DEFAULT (datetime('now'))
+    )
+  `)
+  db.run(`CREATE INDEX IF NOT EXISTS ix_zone_analyses_pair ON zone_analyses(pair)`)
+  db.run(`CREATE INDEX IF NOT EXISTS ix_zone_analyses_analyzed_at ON zone_analyses(analyzed_at)`)
+
   await saveDb()
-  log.success('DBマイグレーション完了（8テーブル: tweets/signals/evaluations/notifications/outcomes/fetch_state/open_chat_log/pattern_stats）')
+  log.success('DBマイグレーション完了（9テーブル: tweets/signals/evaluations/notifications/outcomes/fetch_state/open_chat_log/pattern_stats/zone_analyses）')
 }

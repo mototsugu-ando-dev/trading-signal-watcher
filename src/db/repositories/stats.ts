@@ -234,6 +234,14 @@ export async function listAuthorSummaries(
   })
 }
 
+/**
+ * 期待値 = 勝率 × RR比率 - 負け率
+ * rrRatio: TP pips / SL pips (例: 2.0 なら 2RR)
+ */
+export function calcExpectancy(winRate: number, rrRatio: number): number {
+  return winRate * rrRatio - (1 - winRate)
+}
+
 function parseWinrateRow(result: QueryExecResult[]): WinrateRow {
   if (result.length === 0 || !result[0]?.values?.length) {
     return { sampleSize: 0, evaluatedCount: 0, tpHits: 0, winRate: null }

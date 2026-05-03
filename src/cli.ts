@@ -13,7 +13,10 @@ import {
   listOpenChatSenders,
   type OpenChatCategory,
 } from './db/repositories/open-chat.js'
-import { listAuthorSummaries } from './db/repositories/stats.js'
+import { listAuthorSummaries, calcExpectancy } from './db/repositories/stats.js'
+import { parseZoneJson, ZONE_EXTRACTION_PROMPT } from './zones/extractor.js'
+import { savePineScript, generatePineScript } from './tradingview/pine-generator.js'
+import { insertZoneAnalysis, listZoneAnalyses } from './db/repositories/zones.js'
 import { classifyOpenChatMessage } from './openchat/classifier.js'
 import { runOnce } from './scheduler/runner.js'
 import { runDailySummary } from './scheduler/daily-summary.js'
@@ -73,6 +76,9 @@ async function main(): Promise<void> {
       break
     case 'stats':
       await statsCommand(args)
+      break
+    case 'zones':
+      await zonesCommand(args)
       break
     case 'daily-summary':
       await runDailySummary()
@@ -280,8 +286,104 @@ async function statsCommand(args: ParsedArgs): Promise<void> {
       }
       break
     }
+    case 'report': {
+      const days = Number(args.flags.days ?? 90)
+      const rr = Number(args.flags.rr ?? 2.0)
+      const authors = await listAuthorSummaries({ lookbackDays: days })
+      if (authors.length === 0) {
+        console.log(`（直近${days}日のシグナルデータなし）`)
+        return
+      }
+      console.log(`\n=== 勝率・期待値レポート（直近${days}日 / RR=${rr}） ===\n`)
+      console.log('handle\t\twin_rate\texpectancy\ttotal\tevaluated')
+      for (const a of authors) {
+        const wr = a.winRate
+        const wrStr = wr === null ? '-\t' : (wr * 100).toFixed(1) + '%\t'
+        const exStr = wr === null ? '-' : calcExpectancy(wr, rr).toFixed(3)
+        console.log(`${a.authorHandle}\t${wrStr}\t${exStr}\t\t${a.total}\t${a.evaluated}`)
+      }
+      console.log('\n期待値 > 0 なら長期的にプラス。RRは --rr オプションで変更可能。')
+      break
+    }
     default:
-      console.log('Usage: cli stats <authors> [--days N]')
+      console.log('Usage: cli stats <authors|report> [--days N] [--rr N]')
+  }
+}
+
+async function zonesCommand(args: ParsedArgs): Promise<void> {
+  switch (args.sub) {
+    case 'prompt': {
+      const text = typeof args.flags.text === 'string' ? args.flags.text : undefined
+      console.log('=== Claude に貼り付けるプロンプト ===\n')
+      console.log(ZONE_EXTRACTION_PROMPT)
+      if (text) {
+        console.log(`\n【解析対象】\n${text}`)
+      }
+      console.log('\n=====================================')
+      console.log('上記をコピーして claude.ai に貼り付け、返ってきた JSON を次のコマンドに渡してください:')
+      console.log('npm run cli -- zones from-json --json \'{"buy_zone":...}\' [--pair XAUUSD]')
+      break
+    }
+    case 'from-json': {
+      const jsonStr = typeof args.flags.json === 'string' ? args.flags.json : undefined
+      const pair = typeof args.flags.pair === 'string' ? args.flags.pair : 'XAUUSD'
+      const tweetId = typeof args.flags['tweet-id'] === 'string' ? args.flags['tweet-id'] : undefined
+      const noSave = args.flags['no-save'] === true
+
+      if (!jsonStr) {
+        console.error('Usage: cli zones from-json --json \'{"buy_zone":[...],...}\' [--pair XAUUSD] [--tweet-id ID] [--no-save]')
+        process.exit(1)
+      }
+
+      let rawJson: Record<string, unknown>
+      try {
+        rawJson = JSON.parse(jsonStr) as Record<string, unknown>
+      } catch {
+        console.error('JSON パースエラー: 有効な JSON を指定してください')
+        process.exit(1)
+      }
+
+      const zones = parseZoneJson(rawJson, pair)
+
+      console.log('\n--- 解析結果 ---')
+      console.log(JSON.stringify(zones, null, 2))
+
+      if (!noSave) {
+        const label = tweetId ?? 'manual'
+        const filepath = await savePineScript(zones, label)
+
+        await insertZoneAnalysis({
+          tweetId,
+          source: tweetId ? 'x' : 'manual',
+          zones,
+          pineScriptPath: filepath,
+        })
+
+        console.log(`\nPine Script 保存先: ${filepath}`)
+        console.log('TradingView の Pine Script エディタに貼り付けてください。')
+      } else {
+        console.log('\n--- Pine Script ---')
+        console.log(generatePineScript(zones))
+      }
+      break
+    }
+    case 'list': {
+      const limit = Number(args.flags.limit ?? 20)
+      const zones = await listZoneAnalyses(limit)
+      if (zones.length === 0) {
+        console.log('（ゾーン分析データなし）')
+        return
+      }
+      console.log('id\tpair\tsource\tbuyZone\tsl\tpine\tanalyzedAt')
+      for (const z of zones) {
+        const bz = z.buyZone ? `${z.buyZone[0]}-${z.buyZone[1]}` : '-'
+        const pine = z.pineScriptPath ? '✓' : '-'
+        console.log(`${z.id}\t${z.pair}\t${z.source}\t${bz}\t${z.sl ?? '-'}\t${pine}\t${z.analyzedAt}`)
+      }
+      break
+    }
+    default:
+      console.log('Usage: cli zones <prompt|from-json|list> [options]')
   }
 }
 
@@ -312,6 +414,12 @@ Commands:
   openchat senders                    配信者別の集計表示
 
   stats authors [--days N]            配信者別勝率（X+OpenChat統合）
+  stats report [--days N] [--rr N]   勝率＋期待値レポート（RRデフォルト2.0）
+
+  zones prompt [--text "投稿テキスト"] claude.ai に貼るプロンプトを出力
+  zones from-json --json '{"buy_zone":[...],...}' [--pair XAUUSD] [--tweet-id ID] [--no-save]
+                                      Claude の JSON 出力から Pine Script 生成・保存
+  zones list [--limit N]              ゾーン分析履歴一覧
 
   run-once                            1バッチだけ手動実行（テスト用）
 `)
