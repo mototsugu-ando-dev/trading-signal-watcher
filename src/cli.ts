@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { migrate } from './db/schema.js'
 import { closeDb } from './db/connection.js'
 import {
@@ -313,7 +314,17 @@ async function statsCommand(args: ParsedArgs): Promise<void> {
 async function zonesCommand(args: ParsedArgs): Promise<void> {
   switch (args.sub) {
     case 'prompt': {
-      const text = typeof args.flags.text === 'string' ? args.flags.text : undefined
+      const textFlag = typeof args.flags.text === 'string' ? args.flags.text : undefined
+      const textFile = typeof args.flags['text-file'] === 'string' ? args.flags['text-file'] : undefined
+      let text = textFlag
+      if (textFile) {
+        try {
+          text = await readFile(textFile, 'utf8')
+        } catch (err) {
+          console.error(`ファイル読み込みエラー: ${textFile}`)
+          process.exit(1)
+        }
+      }
       console.log('=== Claude に貼り付けるプロンプト ===\n')
       console.log(ZONE_EXTRACTION_PROMPT)
       if (text) {
@@ -416,7 +427,8 @@ Commands:
   stats authors [--days N]            配信者別勝率（X+OpenChat統合）
   stats report [--days N] [--rr N]   勝率＋期待値レポート（RRデフォルト2.0）
 
-  zones prompt [--text "投稿テキスト"] claude.ai に貼るプロンプトを出力
+  zones prompt [--text "投稿テキスト" | --text-file path]
+                                      claude.ai に貼るプロンプトを出力（複数行は --text-file 推奨）
   zones from-json --json '{"buy_zone":[...],...}' [--pair XAUUSD] [--tweet-id ID] [--no-save]
                                       Claude の JSON 出力から Pine Script 生成・保存
   zones list [--limit N]              ゾーン分析履歴一覧
